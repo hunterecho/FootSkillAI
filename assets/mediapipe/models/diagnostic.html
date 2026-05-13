@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FootSkill AI - 诊断</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      max-width: 600px;
+      margin: 50px auto;
+      padding: 20px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+    }
+    .card {
+      background: white;
+      padding: 30px;
+      border-radius: 15px;
+      margin: 20px 0;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+    }
+    h1 { color: #2E7D32; margin-bottom: 20px; }
+    h2 { color: #333; margin-top: 0; }
+    .status { padding: 15px; border-radius: 8px; margin: 10px 0; }
+    .success { background: #E8F5E9; color: #2E7D32; }
+    .error { background: #FFEBEE; color: #C62828; }
+    .loading { background: #FFF3E0; color: #E65100; }
+    button {
+      background: #2E7D32;
+      color: white;
+      border: none;
+      padding: 15px 30px;
+      border-radius: 8px;
+      font-size: 16px;
+      cursor: pointer;
+      margin: 5px;
+    }
+    button:hover { background: #1B5E20; }
+    .btn-secondary { background: #666; }
+    code { background: #f5f5f5; padding: 2px 6px; border-radius: 3px; }
+    pre { background: #f5f5f5; padding: 10px; border-radius: 5px; overflow-x: auto; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🔍 FootSkill AI 诊断工具</h1>
+    
+    <h2>1. 服务器连接测试</h2>
+    <button onclick="testServers()">测试所有服务器</button>
+    <div id="serverResults"></div>
+    
+    <h2>2. 快速操作</h2>
+    <button onclick="testModels()">📦 测试模型加载</button>
+    <button onclick="location.reload()" class="btn-secondary">🔄 刷新页面</button>
+    
+    <h2>3. 当前配置</h2>
+    <pre id="config"></pre>
+  </div>
+
+  <div class="card">
+    <h2>📋 使用说明</h2>
+    <p><strong>问题:</strong> "Asset not found" 错误</p>
+    <p><strong>原因:</strong> HTML文件路径不正确</p>
+    <p><strong>解决方案:</strong></p>
+    <ol>
+      <li>返回 Expo Go 主界面</li>
+      <li>点击右上角菜单</li>
+      <li>选择 "Go to Expo URL" 并输入: <code id="expoUrl"></code></li>
+    </ol>
+  </div>
+
+  <script>
+    const EXPO_URL = window.location.origin;
+    document.getElementById('expoUrl').textContent = EXPO_URL;
+    document.getElementById('config').textContent = JSON.stringify({
+      expoUrl: EXPO_URL,
+      modelServer: 'http://192.168.72.175:8084',
+      timestamp: new Date().toISOString()
+    }, null, 2);
+
+    async function testEndpoint(name, url) {
+      const div = document.createElement('div');
+      div.className = 'status loading';
+      div.textContent = `测试 ${name}...`;
+      document.getElementById('serverResults').appendChild(div);
+      
+      try {
+        const start = Date.now();
+        const response = await fetch(url, { method: 'HEAD' });
+        const time = Date.now() - start;
+        
+        div.className = response.ok ? 'status success' : 'status error';
+        div.textContent = `✅ ${name}: ${response.ok ? '正常' : '失败'} (${time}ms)`;
+      } catch (error) {
+        div.className = 'status error';
+        div.textContent = `❌ ${name}: 连接失败 - ${error.message}`;
+      }
+    }
+
+    function testServers() {
+      document.getElementById('serverResults').innerHTML = '';
+      testEndpoint('Expo开发服务器', EXPO_URL);
+      testEndpoint('模型服务器', 'http://192.168.72.175:8084');
+      testEndpoint('pose.js', 'http://192.168.72.175:8084/pose.js');
+    }
+
+    async function testModels() {
+      const files = [
+        'pose.js',
+        'pose_solution_packed_assets_loader.js',
+        'pose_solution_wasm_bin.js',
+        'pose_solution_simd_wasm_bin.js',
+        'pose_web.binarypb'
+      ];
+      
+      const results = document.createElement('div');
+      results.innerHTML = '<h3>模型文件测试:</h3>';
+      
+      for (const file of files) {
+        const div = document.createElement('div');
+        div.className = 'status loading';
+        div.textContent = `测试 ${file}...`;
+        results.appendChild(div);
+        
+        try {
+          const start = Date.now();
+          const response = await fetch(`http://192.168.72.175:8084/${file}`);
+          const time = Date.now() - start;
+          const size = response.headers.get('content-length') || '未知';
+          
+          div.className = response.ok ? 'status success' : 'status error';
+          div.textContent = `${response.ok ? '✅' : '❌'} ${file}: ${response.ok ? size + ' bytes (' + time + 'ms)' : '失败'}`;
+        } catch (error) {
+          div.className = 'status error';
+          div.textContent = `❌ ${file}: ${error.message}`;
+        }
+      }
+      
+      document.getElementById('serverResults').appendChild(results);
+    }
+
+    testServers();
+  </script>
+</body>
+</html>

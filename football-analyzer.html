@@ -1,0 +1,1520 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#1a73e8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>FootSkill AI - 足球训练姿态分析</title>
+  <link rel="manifest" href="/manifest.json">
+  <style>
+    :root {
+      --primary: #1a73e8;
+      --primary-dark: #1557b0;
+      --success: #34a853;
+      --warning: #fbbc04;
+      --error: #ea4335;
+      --bg: #f8f9fa;
+      --card-bg: #ffffff;
+      --text: #202124;
+      --text-secondary: #5f6368;
+      --border: #dadce0;
+      --shadow: 0 2px 8px rgba(0,0,0,0.1);
+      --shadow-lg: 0 4px 16px rgba(0,0,0,0.15);
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    /* Header */
+    .header {
+      background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+      color: white;
+      padding: 24px 20px;
+      text-align: center;
+      box-shadow: var(--shadow);
+    }
+
+    .header h1 {
+      font-size: 28px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .header p {
+      opacity: 0.9;
+      font-size: 14px;
+    }
+
+    /* Main Content */
+    .main-content {
+      padding: 24px 0;
+    }
+
+    /* Upload Section */
+    .upload-section {
+      background: var(--card-bg);
+      border-radius: 16px;
+      padding: 40px 24px;
+      text-align: center;
+      box-shadow: var(--shadow);
+      margin-bottom: 24px;
+      transition: all 0.3s ease;
+    }
+
+    .upload-section.dragover {
+      background: #e8f0fe;
+      border: 2px dashed var(--primary);
+    }
+
+    .upload-icon {
+      width: 80px;
+      height: 80px;
+      margin: 0 auto 16px;
+      background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 40px;
+    }
+
+    .upload-title {
+      font-size: 20px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+
+    .upload-hint {
+      font-size: 14px;
+      color: var(--text-secondary);
+      margin-bottom: 20px;
+    }
+
+    .upload-btn {
+      background: var(--primary);
+      color: white;
+      border: none;
+      padding: 12px 32px;
+      border-radius: 24px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      box-shadow: var(--shadow);
+    }
+
+    .upload-btn:hover {
+      background: var(--primary-dark);
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-lg);
+    }
+
+    .upload-btn:active {
+      transform: translateY(0);
+    }
+
+    #videoInput { display: none; }
+
+    /* Action Type Selection */
+    .action-selection {
+      background: var(--card-bg);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: var(--shadow);
+      margin-bottom: 24px;
+    }
+
+    .section-title {
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 16px;
+      color: var(--text);
+    }
+
+    .action-buttons {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 12px;
+    }
+
+    .action-btn {
+      background: var(--bg);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-align: center;
+    }
+
+    .action-btn:hover {
+      border-color: var(--primary);
+      background: #e8f0fe;
+    }
+
+    .action-btn.active {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: white;
+    }
+
+    .action-btn .icon {
+      font-size: 32px;
+      margin-bottom: 8px;
+    }
+
+    .action-btn .label {
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    /* Video Container */
+    .video-container {
+      background: #000;
+      border-radius: 16px;
+      overflow: hidden;
+      position: relative;
+      aspect-ratio: 16/9;
+      margin-bottom: 24px;
+      display: none;
+    }
+
+    .video-container.active {
+      display: block;
+    }
+
+    #video, #canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    #canvas { z-index: 10; }
+
+    /* Status Overlay */
+    .status-overlay {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      background: rgba(0,0,0,0.85);
+      padding: 24px 32px;
+      border-radius: 12px;
+      z-index: 20;
+      color: white;
+    }
+
+    .status-overlay.hidden { display: none; }
+
+    .status-text {
+      font-size: 16px;
+      line-height: 1.8;
+    }
+
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 4px solid rgba(255,255,255,0.3);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+      margin: 0 auto 16px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Progress Bar */
+    .progress-container {
+      background: var(--card-bg);
+      border-radius: 16px;
+      padding: 20px 24px;
+      box-shadow: var(--shadow);
+      margin-bottom: 24px;
+      display: none;
+    }
+
+    .progress-container.active { display: block; }
+
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .progress-label {
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+
+    .progress-value {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--primary);
+    }
+
+    .progress-bar {
+      height: 8px;
+      background: var(--bg);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--primary) 0%, var(--primary-dark) 100%);
+      border-radius: 4px;
+      transition: width 0.3s ease;
+    }
+
+    /* Control Buttons */
+    .controls {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 14px 24px;
+      border: none;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      box-shadow: var(--shadow);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: white;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-dark);
+      transform: translateY(-2px);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .btn-secondary {
+      background: var(--bg);
+      color: var(--text);
+      border: 2px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: var(--border);
+    }
+
+    /* Results Section */
+    .results {
+      display: none;
+    }
+
+    .results.active { display: block; }
+
+    .result-card {
+      background: var(--card-bg);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: var(--shadow);
+      margin-bottom: 20px;
+    }
+
+    .result-header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    .result-title {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+
+    .result-subtitle {
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+
+    /* Score Display */
+    .score-display {
+      text-align: center;
+      padding: 32px;
+      background: linear-gradient(135deg, #e8f5e9 0%, #c8e6c9 100%);
+      border-radius: 16px;
+      margin-bottom: 24px;
+    }
+
+    .score-circle {
+      width: 140px;
+      height: 140px;
+      margin: 0 auto 16px;
+      position: relative;
+    }
+
+    .score-circle svg {
+      transform: rotate(-90deg);
+    }
+
+    .score-circle-bg {
+      fill: none;
+      stroke: rgba(255,255,255,0.5);
+      stroke-width: 8;
+    }
+
+    .score-circle-fill {
+      fill: none;
+      stroke: var(--success);
+      stroke-width: 8;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 1s ease;
+    }
+
+    .score-value {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 48px;
+      font-weight: 700;
+      color: var(--success);
+    }
+
+    .score-label {
+      font-size: 16px;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+
+    .score-grade {
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--success);
+    }
+
+    /* Issues & Suggestions */
+    .issues-section {
+      margin-bottom: 20px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .section-icon {
+      font-size: 20px;
+    }
+
+    .section-name {
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .issue-list, .suggestion-list {
+      list-style: none;
+    }
+
+    .issue-item, .suggestion-item {
+      padding: 12px 16px;
+      background: var(--bg);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .issue-item {
+      border-left: 3px solid var(--error);
+    }
+
+    .suggestion-item {
+      border-left: 3px solid var(--success);
+    }
+
+    /* Phase Analysis */
+    .phase-analysis {
+      margin-top: 20px;
+    }
+
+    .phase-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .phase-card {
+      background: var(--bg);
+      border-radius: 12px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .phase-name {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+
+    .phase-score {
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--primary);
+    }
+
+    .phase-desc {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+    }
+
+    /* Tips Section */
+    .tips-section {
+      background: linear-gradient(135deg, #fff3e0 0%, #ffe0b2 100%);
+      border-radius: 16px;
+      padding: 20px 24px;
+      margin-top: 24px;
+    }
+
+    .tips-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: #e65100;
+      margin-bottom: 12px;
+    }
+
+    .tip-item {
+      font-size: 14px;
+      color: #bf360c;
+      margin-bottom: 8px;
+      line-height: 1.6;
+    }
+
+    /* Responsive */
+    @media (max-width: 600px) {
+      .container { padding: 12px; }
+      .header h1 { font-size: 24px; }
+      .upload-section { padding: 32px 16px; }
+      .action-buttons { grid-template-columns: repeat(2, 1fr); }
+      .controls { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <div class="header">
+    <h1>⚽ FootSkill AI</h1>
+    <p>专业足球训练姿态分析系统</p>
+  </div>
+
+  <div class="container">
+    <div class="main-content">
+      <!-- Upload Section -->
+      <div class="upload-section" id="uploadSection">
+        <div class="upload-icon">📹</div>
+        <div class="upload-title">上传训练视频</div>
+        <div class="upload-hint">支持 MP4、MOV 格式，建议 5-30 秒</div>
+        <button class="upload-btn" onclick="document.getElementById('videoInput').click()">
+          选择视频文件
+        </button>
+        <input type="file" id="videoInput" accept="video/*">
+      </div>
+
+      <!-- Action Type Selection -->
+      <div class="action-selection" id="actionSelection" style="display: none;">
+        <div class="section-title">选择动作类型</div>
+        <div class="action-buttons">
+          <div class="action-btn active" data-action="shooting">
+            <div class="icon">🥅</div>
+            <div class="label">射门</div>
+          </div>
+          <div class="action-btn" data-action="passing">
+            <div class="icon">🎯</div>
+            <div class="label">传球</div>
+          </div>
+          <div class="action-btn" data-action="dribbling">
+            <div class="icon">⚡</div>
+            <div class="label">带球</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Video Container -->
+      <div class="video-container" id="videoContainer">
+        <video id="video" playsinline muted preload="auto"></video>
+        <canvas id="canvas"></canvas>
+        <div class="status-overlay" id="statusOverlay">
+          <div class="spinner"></div>
+          <div class="status-text">正在加载...</div>
+        </div>
+      </div>
+
+      <!-- Progress -->
+      <div class="progress-container" id="progressContainer">
+        <div class="progress-header">
+          <span class="progress-label">分析进度</span>
+          <span class="progress-value" id="progressValue">0%</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div class="controls" id="controls" style="display: none;">
+        <button class="btn btn-secondary" onclick="resetApp()">重新选择</button>
+        <button class="btn btn-primary" id="analyzeBtn" onclick="startAnalysis()">开始分析</button>
+      </div>
+
+      <!-- Results -->
+      <div class="results" id="results">
+        <div class="result-card">
+          <div class="result-header">
+            <div class="result-title">分析报告</div>
+            <div class="result-subtitle" id="analysisType">射门动作分析</div>
+          </div>
+
+          <!-- Score -->
+          <div class="score-display">
+            <div class="score-circle">
+              <svg width="140" height="140" viewBox="0 0 140 140">
+                <circle class="score-circle-bg" cx="70" cy="70" r="60"></circle>
+                <circle class="score-circle-fill" id="scoreCircle" cx="70" cy="70" r="60"
+                  stroke-dasharray="377" stroke-dashoffset="377"></circle>
+              </svg>
+              <div class="score-value" id="scoreValue">0</div>
+            </div>
+            <div class="score-label">综合评分</div>
+            <div class="score-grade" id="scoreGrade">待分析</div>
+          </div>
+
+          <!-- Phase Analysis -->
+          <div class="phase-analysis">
+            <div class="section-header">
+              <span class="section-icon">📊</span>
+              <span class="section-name">分阶段评分</span>
+            </div>
+            <div class="phase-grid" id="phaseGrid">
+              <!-- Dynamic content -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Issues -->
+        <div class="result-card issues-section">
+          <div class="section-header">
+            <span class="section-icon">⚠️</span>
+            <span class="section-name">发现问题</span>
+          </div>
+          <ul class="issue-list" id="issueList">
+            <!-- Dynamic content -->
+          </ul>
+        </div>
+
+        <!-- Suggestions -->
+        <div class="result-card">
+          <div class="section-header">
+            <span class="section-icon">💡</span>
+            <span class="section-name">改进建议</span>
+          </div>
+          <ul class="suggestion-list" id="suggestionList">
+            <!-- Dynamic content -->
+          </ul>
+        </div>
+
+        <!-- Tips -->
+        <div class="tips-section">
+          <div class="tips-title">📝 训练建议</div>
+          <div class="tip-item">• 对着镜子练习标准动作，注意身体姿态</div>
+          <div class="tip-item">• 分解练习每个阶段，确保动作到位</div>
+          <div class="tip-item">• 录制自己的训练视频，定期对比进步</div>
+          <div class="tip-item">• 加强核心肌群和下肢力量训练</div>
+        </div>
+
+        <div class="controls" style="margin-top: 24px;">
+          <button class="btn btn-secondary" onclick="resetApp()">分析新视频</button>
+          <button class="btn btn-primary" onclick="window.print()">导出报告</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MediaPipe Pose from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js"></script>
+  <script>
+    // Global variables
+    let pose = null;
+    let video, canvas, ctx;
+    let selectedFile = null;
+    let selectedAction = 'shooting';
+    let isAnalyzing = false;
+    let collectedPoses = [];
+    let analysisResults = [];
+
+    const KEYPOINT_NAMES = [
+      'nose', 'left_eye_inner', 'left_eye', 'left_eye_outer',
+      'right_eye_inner', 'right_eye', 'right_eye_outer',
+      'left_ear', 'right_ear', 'mouth_left', 'mouth_right',
+      'left_shoulder', 'right_shoulder', 'left_elbow', 'right_elbow',
+      'left_wrist', 'right_wrist', 'left_pinky', 'right_pinky',
+      'left_index', 'right_index', 'left_thumb', 'right_thumb',
+      'left_hip', 'right_hip', 'left_knee', 'right_knee',
+      'left_ankle', 'right_ankle', 'left_heel', 'right_heel',
+      'left_foot_index', 'right_foot_index'
+    ];
+
+    // Initialize app
+    document.addEventListener('DOMContentLoaded', () => {
+      // Initialize DOM elements after DOM is ready
+      video = document.getElementById('video');
+      canvas = document.getElementById('canvas');
+      ctx = canvas.getContext('2d');
+
+      setupEventListeners();
+      showStatus('✅ 应用已就绪\n点击"选择视频文件"开始');
+    });
+
+    function setupEventListeners() {
+      console.log('Setting up event listeners...');
+
+      // File input - use inline handler as fallback
+      const videoInput = document.getElementById('videoInput');
+      if (videoInput) {
+        // Method 1: addEventListener
+        try {
+          videoInput.addEventListener('change', function(e) {
+            console.log('File input change event triggered');
+            console.log('Files:', e.target.files);
+            if (e.target.files && e.target.files.length > 0) {
+              handleFileSelect(e);
+            }
+          });
+          console.log('✅ File input listener attached (method 1)');
+        } catch (err) {
+          console.error('addEventListener failed:', err);
+        }
+
+        // Method 2: inline onchange as backup
+        videoInput.onchange = function(e) {
+          console.log('Inline onchange triggered');
+          if (e.target.files && e.target.files.length > 0) {
+            handleFileSelect(e);
+          }
+        };
+        console.log('✅ File input inline handler attached (method 2)');
+      } else {
+        console.error('❌ videoInput element not found!');
+      }
+
+      // Drag and drop
+      const uploadSection = document.getElementById('uploadSection');
+      if (uploadSection) {
+        uploadSection.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          uploadSection.classList.add('dragover');
+        });
+        uploadSection.addEventListener('dragleave', () => {
+          uploadSection.classList.remove('dragover');
+        });
+        uploadSection.addEventListener('drop', (e) => {
+          e.preventDefault();
+          uploadSection.classList.remove('dragover');
+          if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+            console.log('File dropped');
+            handleFile(e.dataTransfer.files[0]);
+          }
+        });
+        console.log('✅ Drag and drop listeners attached');
+      }
+
+      // Action buttons
+      document.querySelectorAll('.action-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          console.log('Action button clicked:', btn.dataset.action);
+          document.querySelectorAll('.action-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          selectedAction = btn.dataset.action;
+        });
+      });
+      console.log('✅ Action button listeners attached');
+    }
+
+    function handleFileSelect(e) {
+      console.log('handleFileSelect called');
+      console.log('Event:', e);
+      console.log('Target files:', e.target ? e.target.files : 'no target');
+
+      if (e.target.files && e.target.files[0]) {
+        console.log('Processing file:', e.target.files[0].name);
+        // Add visual feedback
+        const uploadSection = document.getElementById('uploadSection');
+        if (uploadSection) {
+          uploadSection.innerHTML = '<div style="padding: 20px; text-align: center;"><div style="font-size: 48px; margin-bottom: 16px;">⏳</div><div style="font-size: 18px; font-weight: 600;">正在加载视频...</div></div>';
+        }
+        handleFile(e.target.files[0]);
+      } else {
+        console.warn('No files selected');
+      }
+    }
+
+    function handleFile(file) {
+      console.log('handleFile called:', file.name, file.type, file.size);
+
+      if (!file.type.startsWith('video/')) {
+        alert('请选择视频文件');
+        return;
+      }
+
+      selectedFile = file;
+      console.log('File selected:', selectedFile.name);
+
+      // Show video container and action selection
+      document.getElementById('uploadSection').style.display = 'none';
+      document.getElementById('actionSelection').style.display = 'block';
+      document.getElementById('videoContainer').classList.add('active');
+      document.getElementById('controls').style.display = 'flex';
+      showStatus('📹 正在加载视频...');
+
+      // Load video with better error handling for Android
+      const url = URL.createObjectURL(file);
+      console.log('Video source set:', url.substring(0, 50) + '...');
+      
+      // Set video attributes for better Android compatibility
+      video.setAttribute('playsinline', 'true');
+      video.setAttribute('webkit-playsinline', 'true');
+      video.muted = true;
+      video.preload = 'auto';
+      
+      let loadTimeout;
+      
+      video.onloadedmetadata = () => {
+        clearTimeout(loadTimeout);
+        console.log('✅ Video metadata loaded:', video.videoWidth, 'x', video.videoHeight, 'Duration:', video.duration);
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        hideStatus();
+      };
+      
+      video.onloadeddata = () => {
+        console.log('✅ Video data loaded');
+      };
+      
+      video.onerror = (e) => {
+        clearTimeout(loadTimeout);
+        console.error('❌ Video error:', video.error);
+        
+        let errorMsg = '视频加载失败';
+        if (video.error) {
+          switch (video.error.code) {
+            case 1:
+              errorMsg = '视频加载被中止';
+              break;
+            case 2:
+              errorMsg = '网络错误，请检查网络连接';
+              break;
+            case 3:
+              errorMsg = '视频解码失败\n\n可能原因：\n• 视频格式不支持\n• 视频文件损坏\n• 编码器不兼容\n\n建议：\n• 尝试MP4格式\n• 使用H.264编码\n• 重新转换视频';
+              break;
+            case 4:
+              errorMsg = '不支持的视频格式\n\n建议使用MP4 (H.264)格式';
+              break;
+          }
+        }
+        
+        alert(errorMsg);
+        
+        // Reset UI
+        document.getElementById('uploadSection').style.display = 'block';
+        document.getElementById('actionSelection').style.display = 'none';
+        document.getElementById('videoContainer').classList.remove('active');
+        document.getElementById('controls').style.display = 'none';
+      };
+      
+      // Timeout fallback
+      loadTimeout = setTimeout(() => {
+        if (video.readyState < 2) {
+          console.warn('⚠️ Video loading timeout');
+          alert('视频加载超时\n\n可能原因：\n• 视频文件太大\n• 设备性能不足\n\n建议：\n• 使用较短的视频（<30秒）\n• 降低视频分辨率');
+        }
+      }, 15000);
+      
+      video.src = url;
+      video.load();
+
+      console.log('✅ 视频已选择:', file.name, (file.size / 1024 / 1024).toFixed(2), 'MB');
+    }
+
+    async function initPose() {
+      showStatus('🔧 初始化AI模型...');
+
+      try {
+        console.log('Initializing MediaPipe Pose...');
+        
+        pose = new Pose({
+          locateFile: (file) => {
+            console.log('Loading:', file);
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}`;
+          }
+        });
+
+        pose.setOptions({
+          modelComplexity: 1,
+          smoothLandmarks: true,
+          enableSegmentation: false,
+          minDetectionConfidence: 0.5,
+          minTrackingConfidence: 0.5
+        });
+
+        pose.onResults((results) => {
+          if (!isAnalyzing) return;
+
+          // Draw skeleton
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+          if (results.poseLandmarks) {
+            drawSkeleton(results.poseLandmarks);
+
+            // Collect keypoints
+            const keypoints = results.poseLandmarks.map((lm, idx) => ({
+              x: lm.x,
+              y: lm.y,
+              z: lm.z || 0,
+              visibility: lm.visibility || 0,
+              name: KEYPOINT_NAMES[idx]
+            }));
+
+            collectedPoses.push(keypoints);
+          }
+        });
+
+        // Wait for initialization
+        await new Promise((resolve, reject) => {
+          let attempts = 0;
+          const check = setInterval(() => {
+            attempts++;
+            if (pose && typeof pose.send === 'function') {
+              clearInterval(check);
+              resolve();
+            } else if (attempts > 100) {
+              clearInterval(check);
+              reject(new Error('Initialization timeout'));
+            }
+          }, 100);
+        });
+
+        hideStatus();
+        console.log('Pose model initialized');
+      } catch (error) {
+        console.error('Init error:', error);
+        showStatus('❌ 模型加载失败\n请检查模型文件是否存在');
+        throw error;
+      }
+    }
+
+    function drawSkeleton(landmarks) {
+      const connections = [
+        [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
+        [11, 23], [12, 24], [23, 24], [23, 25], [25, 27],
+        [24, 26], [26, 28], [27, 29], [28, 30], [29, 31], [30, 32]
+      ];
+
+      // Draw connections
+      ctx.strokeStyle = '#00ff00';
+      ctx.lineWidth = 3;
+      connections.forEach(([i, j]) => {
+        if (landmarks[i] && landmarks[j] &&
+            landmarks[i].visibility > 0.5 && landmarks[j].visibility > 0.5) {
+          ctx.beginPath();
+          ctx.moveTo(landmarks[i].x * canvas.width, landmarks[i].y * canvas.height);
+          ctx.lineTo(landmarks[j].x * canvas.width, landmarks[j].y * canvas.height);
+          ctx.stroke();
+        }
+      });
+
+      // Draw keypoints
+      landmarks.forEach((lm, idx) => {
+        if (lm.visibility > 0.5) {
+          ctx.beginPath();
+          ctx.arc(lm.x * canvas.width, lm.y * canvas.height, 5, 0, Math.PI * 2);
+          ctx.fillStyle = getKeypointColor(idx);
+          ctx.fill();
+        }
+      });
+    }
+
+    function getKeypointColor(index) {
+      // Color code by body part
+      if (index <= 10) return '#ff0000'; // Head
+      if (index <= 22) return '#00ff00'; // Upper body
+      return '#0000ff'; // Lower body
+    }
+
+    async function startAnalysis() {
+      if (!selectedFile) {
+        alert('请先选择视频');
+        return;
+      }
+
+      if (!pose) {
+        showStatus('🔧 正在初始化AI模型...');
+        await initPose();
+      }
+
+      isAnalyzing = true;
+      collectedPoses = [];
+      
+      document.getElementById('analyzeBtn').disabled = true;
+      document.getElementById('progressContainer').classList.add('active');
+      document.getElementById('results').classList.remove('active');
+      showStatus('🎬 开始分析...\n请稍候');
+
+      try {
+        const duration = video.duration;
+        const frames = 20; // 减少帧数提高成功率
+        const timeStep = duration / frames;
+
+        console.log(`\n=== Starting Analysis ===`);
+        console.log(`Video: ${duration.toFixed(2)}s, ${frames} frames, step: ${timeStep.toFixed(2)}s`);
+
+        for (let i = 0; i < frames && isAnalyzing; i++) {
+          const seekTime = Math.min(i * timeStep, duration - 0.1);
+          
+          // Seek to frame
+          video.currentTime = seekTime;
+          
+          // Wait for seeked event
+          await new Promise((resolve) => {
+            const handler = () => {
+              video.removeEventListener('seeked', handler);
+              resolve();
+            };
+            video.addEventListener('seeked', handler, { once: true });
+            
+            // Timeout fallback
+            setTimeout(resolve, 2000);
+          });
+          
+          // Additional wait for frame to be ready
+          await new Promise(r => setTimeout(r, 300));
+          
+          console.log(`Frame ${i+1}/${frames} @ ${seekTime.toFixed(2)}s | readyState: ${video.readyState}`);
+          
+          // Try to detect pose
+          try {
+            // Method 1: Send video element
+            await pose.send({ image: video });
+            
+            console.log(`  → Poses collected: ${collectedPoses.length}`);
+            
+            // If we got a pose, move to next frame
+            if (collectedPoses.length > i) {
+              console.log(`  ✓ Success`);
+            } else {
+              console.log(`  ⚠ No pose detected in this frame`);
+            }
+          } catch (err) {
+            console.error(`  ✗ Error:`, err.message);
+          }
+          
+          // Update progress
+          const progress = ((i + 1) / frames) * 100;
+          document.getElementById('progressFill').style.width = `${progress}%`;
+          document.getElementById('progressValue').textContent = `${Math.round(progress)}%`;
+        }
+
+        isAnalyzing = false;
+        hideStatus();
+        
+        console.log(`\n=== Analysis Complete ===`);
+        console.log(`Frames processed: ${frames}`);
+        console.log(`Poses detected: ${collectedPoses.length}`);
+        console.log(`Success rate: ${(collectedPoses.length / frames * 100).toFixed(0)}%`);
+
+        if (collectedPoses.length === 0) {
+          alert('❌ 未检测到任何姿态\n\n可能原因：\n• 视频中没有人物\n• 光线太暗\n• 人物不在画面中央\n• 人物被遮挡\n\n请尝试其他视频');
+          document.getElementById('analyzeBtn').disabled = false;
+          return;
+        }
+
+        // Show results
+        generateReport();
+
+      } catch (error) {
+        console.error('Analysis error:', error);
+        alert('分析失败: ' + error.message);
+        isAnalyzing = false;
+        hideStatus();
+        document.getElementById('analyzeBtn').disabled = false;
+      }
+    }
+
+    function generateReport() {
+      const analysis = analyzeFootballAction(collectedPoses, selectedAction);
+
+      // Update score
+      const score = analysis.overallScore;
+      document.getElementById('scoreValue').textContent = score;
+
+      // Animate score circle
+      const circle = document.getElementById('scoreCircle');
+      const circumference = 2 * Math.PI * 60;
+      const offset = circumference - (score / 100) * circumference;
+      setTimeout(() => {
+        circle.style.strokeDashoffset = offset;
+      }, 100);
+
+      // Set grade and color
+      const gradeEl = document.getElementById('scoreGrade');
+      const scoreEl = document.getElementById('scoreValue');
+      if (score >= 90) {
+        gradeEl.textContent = '🌟 优秀';
+        scoreEl.style.color = '#34a853';
+        circle.style.stroke = '#34a853';
+      } else if (score >= 75) {
+        gradeEl.textContent = '👍 良好';
+        scoreEl.style.color = '#1a73e8';
+        circle.style.stroke = '#1a73e8';
+      } else if (score >= 60) {
+        gradeEl.textContent = '💪 合格';
+        scoreEl.style.color = '#fbbc04';
+        circle.style.stroke = '#fbbc04';
+      } else {
+        gradeEl.textContent = '📚 需要改进';
+        scoreEl.style.color = '#ea4335';
+        circle.style.stroke = '#ea4335';
+      }
+
+      // Phase scores
+      const phaseGrid = document.getElementById('phaseGrid');
+      phaseGrid.innerHTML = '';
+      Object.entries(analysis.phaseScores).forEach(([phase, data]) => {
+        const card = document.createElement('div');
+        card.className = 'phase-card';
+        card.innerHTML = `
+          <div class="phase-name">${getPhaseName(phase)}</div>
+          <div class="phase-score">${data.score}</div>
+          <div class="phase-desc">${data.desc}</div>
+        `;
+        phaseGrid.appendChild(card);
+      });
+
+      // Issues
+      const issueList = document.getElementById('issueList');
+      issueList.innerHTML = '';
+      analysis.issues.forEach(issue => {
+        const li = document.createElement('li');
+        li.className = 'issue-item';
+        li.textContent = issue;
+        issueList.appendChild(li);
+      });
+
+      // Suggestions
+      const suggestionList = document.getElementById('suggestionList');
+      suggestionList.innerHTML = '';
+      analysis.suggestions.forEach(suggestion => {
+        const li = document.createElement('li');
+        li.className = 'suggestion-item';
+        li.textContent = suggestion;
+        suggestionList.appendChild(li);
+      });
+
+      // Update analysis type label
+      const actionNames = {
+        shooting: '射门动作分析',
+        passing: '传球动作分析',
+        dribbling: '带球动作分析'
+      };
+      document.getElementById('analysisType').textContent = actionNames[selectedAction];
+
+      // Show results
+      document.getElementById('progressContainer').classList.remove('active');
+      document.getElementById('results').classList.add('active');
+      document.getElementById('analyzeBtn').disabled = false;
+
+      // Scroll to results
+      document.getElementById('results').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function getPhaseName(phase) {
+      const names = {
+        approach: '助跑阶段',
+        backswing: '摆腿阶段',
+        strike: '击球阶段',
+        followthrough: '随挥阶段',
+        preparation: '准备阶段',
+        execution: '执行阶段',
+        recovery: '恢复阶段'
+      };
+      return names[phase] || phase;
+    }
+
+    function resetApp() {
+      // Reset state
+      selectedFile = null;
+      isAnalyzing = false;
+      collectedPoses = [];
+      analysisResults = [];
+
+      // Reset UI
+      document.getElementById('uploadSection').style.display = 'block';
+      document.getElementById('actionSelection').style.display = 'none';
+      document.getElementById('videoContainer').classList.remove('active');
+      document.getElementById('controls').style.display = 'none';
+      document.getElementById('progressContainer').classList.remove('active');
+      document.getElementById('results').classList.remove('active');
+      document.getElementById('videoInput').value = '';
+
+      // Reset score circle
+      document.getElementById('scoreCircle').style.strokeDashoffset = 377;
+
+      // Clear video
+      video.src = '';
+    }
+
+    function showStatus(text) {
+      const overlay = document.getElementById('statusOverlay');
+      overlay.querySelector('.status-text').innerHTML = text.replace(/\n/g, '<br>');
+      overlay.classList.remove('hidden');
+    }
+
+    function hideStatus() {
+      document.getElementById('statusOverlay').classList.add('hidden');
+    }
+
+    // Football action analysis engine
+    function analyzeFootballAction(poses, actionType) {
+      if (!poses || poses.length === 0) {
+        return {
+          overallScore: 50,
+          phaseScores: {},
+          issues: ['未检测到有效姿态'],
+          suggestions: ['确保视频中有人物', '光线充足', '拍摄全身画面']
+        };
+      }
+
+      let phaseScores = {};
+      let allIssues = [];
+      let allSuggestions = [];
+
+      if (actionType === 'shooting') {
+        const result = analyzeShooting(poses);
+        phaseScores = result.phaseScores;
+        allIssues = result.issues;
+        allSuggestions = result.suggestions;
+      } else if (actionType === 'passing') {
+        const result = analyzePassing(poses);
+        phaseScores = result.phaseScores;
+        allIssues = result.issues;
+        allSuggestions = result.suggestions;
+      } else if (actionType === 'dribbling') {
+        const result = analyzeDribbling(poses);
+        phaseScores = result.phaseScores;
+        allIssues = result.issues;
+        allSuggestions = result.suggestions;
+      }
+
+      // Calculate overall score
+      const scores = Object.values(phaseScores).map(p => p.score);
+      const overallScore = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+
+      return {
+        overallScore,
+        phaseScores,
+        issues: allIssues.slice(0, 5),
+        suggestions: allSuggestions.slice(0, 5)
+      };
+    }
+
+    function analyzeShooting(poses) {
+      const phases = detectShootingPhases(poses);
+      const phaseScores = {};
+
+      // Analyze each phase
+      phaseScores.approach = analyzeApproachPhase(poses.slice(0, phases.approachEnd));
+      phaseScores.backswing = analyzeBackswingPhase(poses.slice(phases.approachEnd, phases.backswingEnd));
+      phaseScores.strike = analyzeStrikePhase(poses.slice(phases.backswingEnd, phases.strikeEnd));
+      phaseScores.followthrough = analyzeFollowthroughPhase(poses.slice(phases.strikeEnd));
+
+      // Collect issues and suggestions
+      const issues = [];
+      const suggestions = [];
+
+      Object.values(phaseScores).forEach(phase => {
+        issues.push(...phase.issues);
+        suggestions.push(...phase.suggestions);
+      });
+
+      return {
+        phaseScores,
+        issues: [...new Set(issues)],
+        suggestions: [...new Set(suggestions)]
+      };
+    }
+
+    function detectShootingPhases(poses) {
+      const totalFrames = poses.length;
+
+      // Simple heuristic: divide into 4 phases
+      return {
+        approachEnd: Math.floor(totalFrames * 0.25),
+        backswingEnd: Math.floor(totalFrames * 0.5),
+        strikeEnd: Math.floor(totalFrames * 0.75)
+      };
+    }
+
+    function analyzeApproachPhase(poses) {
+      let score = 85;
+      const issues = [];
+      const suggestions = [];
+
+      if (poses.length === 0) return { score: 50, issues: ['未检测到'], suggestions: [] };
+
+      // Check body posture during approach
+      poses.forEach(keypoints => {
+        const leftKnee = getKeypoint(keypoints, 'left_knee');
+        const rightKnee = getKeypoint(keypoints, 'right_knee');
+        const leftHip = getKeypoint(keypoints, 'left_hip');
+        const rightHip = getKeypoint(keypoints, 'right_hip');
+
+        if (leftKnee && leftHip) {
+          const kneeAngle = calculateAngle(leftHip, leftKnee, getKeypoint(keypoints, 'left_ankle'));
+          if (kneeAngle && kneeAngle > 160) {
+            score -= 2;
+          }
+        }
+      });
+
+      if (score < 70) {
+        issues.push('助跑时重心过高');
+        suggestions.push('助跑时保持膝盖微屈，降低重心');
+      }
+
+      return {
+        score: Math.max(0, Math.min(100, score)),
+        issues,
+        suggestions,
+        desc: '步频稳定'
+      };
+    }
+
+    function analyzeBackswingPhase(poses) {
+      let score = 80;
+      const issues = [];
+      const suggestions = [];
+
+      if (poses.length === 0) return { score: 50, issues: ['未检测到'], suggestions: [] };
+
+      // Check arm swing and leg backswing
+      poses.forEach(keypoints => {
+        const leftWrist = getKeypoint(keypoints, 'left_wrist');
+        const leftShoulder = getKeypoint(keypoints, 'left_shoulder');
+        const rightKnee = getKeypoint(keypoints, 'right_knee');
+        const rightHip = getKeypoint(keypoints, 'right_hip');
+
+        // Check arm position
+        if (leftWrist && leftShoulder) {
+          const armHeight = leftShoulder.y - leftWrist.y;
+          if (armHeight < 0.1) {
+            score -= 3;
+          }
+        }
+
+        // Check kicking leg
+        if (rightKnee && rightHip) {
+          const kneeAngle = calculateAngle(rightHip, rightKnee, getKeypoint(keypoints, 'right_ankle'));
+          if (kneeAngle && kneeAngle < 90) {
+            score -= 5;
+          }
+        }
+      });
+
+      if (score < 70) {
+        issues.push('摆腿幅度不足');
+        suggestions.push('充分后摆踢球腿，增加发力空间');
+      }
+
+      return {
+        score: Math.max(0, Math.min(100, score)),
+        issues,
+        suggestions,
+        desc: '摆腿充分'
+      };
+    }
+
+    function analyzeStrikePhase(poses) {
+      let score = 85;
+      const issues = [];
+      const suggestions = [];
+
+      if (poses.length === 0) return { score: 50, issues: ['未检测到'], suggestions: [] };
+
+      // Check body rotation and leg extension
+      poses.forEach(keypoints => {
+        const leftShoulder = getKeypoint(keypoints, 'left_shoulder');
+        const rightShoulder = getKeypoint(keypoints, 'right_shoulder');
+        const leftHip = getKeypoint(keypoints, 'left_hip');
+        const rightHip = getKeypoint(keypoints, 'right_hip');
+
+        // Check torso rotation
+        if (leftShoulder && rightShoulder && leftHip && rightHip) {
+          const shoulderLine = Math.abs(leftShoulder.y - rightShoulder.y);
+          const hipLine = Math.abs(leftHip.y - rightHip.y);
+
+          if (shoulderLine < 0.03 && hipLine < 0.03) {
+            score -= 5; // Not enough rotation
+          }
+        }
+
+        // Check kicking leg extension
+        const rightKnee = getKeypoint(keypoints, 'right_knee');
+        const rightAnkle = getKeypoint(keypoints, 'right_ankle');
+
+        if (rightKnee && rightHip && rightAnkle) {
+          const kneeAngle = calculateAngle(rightHip, rightKnee, rightAnkle);
+          if (kneeAngle && kneeAngle < 150) {
+            score -= 5; // Leg not fully extended
+          }
+        }
+      });
+
+      if (score < 70) {
+        issues.push('击球时身体转动不足');
+        suggestions.push('射门时充分转体，利用腰腹力量');
+      }
+
+      return {
+        score: Math.max(0, Math.min(100, score)),
+        issues,
+        suggestions,
+        desc: '击球有力'
+      };
+    }
+
+    function analyzeFollowthroughPhase(poses) {
+      let score = 85;
+      const issues = [];
+      const suggestions = [];
+
+      if (poses.length === 0) return { score: 50, issues: ['未检测到'], suggestions: [] };
+
+      // Check follow-through motion
+      poses.forEach(keypoints => {
+        const leftShoulder = getKeypoint(keypoints, 'left_shoulder');
+        const rightShoulder = getKeypoint(keypoints, 'right_shoulder');
+
+        if (leftShoulder && rightShoulder) {
+          const rotation = Math.abs(leftShoulder.y - rightShoulder.y);
+          if (rotation < 0.05) {
+            score -= 3;
+          }
+        }
+      });
+
+      return {
+        score: Math.max(0, Math.min(100, score)),
+        issues,
+        suggestions,
+        desc: '随挥自然'
+      };
+    }
+
+    function analyzePassing(poses) {
+      // Simplified passing analysis
+      const score = 75;
+      return {
+        phaseScores: {
+          preparation: { score: 75, issues: [], suggestions: [], desc: '准备充分' },
+          execution: { score: 75, issues: [], suggestions: [], desc: '动作标准' },
+          recovery: { score: 75, issues: [], suggestions: [], desc: '恢复良好' }
+        },
+        issues: ['传球脚法可以更精准'],
+        suggestions: ['注意支撑脚位置', '控制传球力度']
+      };
+    }
+
+    function analyzeDribbling(poses) {
+      // Simplified dribbling analysis
+      const score = 80;
+      return {
+        phaseScores: {
+          preparation: { score: 80, issues: [], suggestions: [], desc: '重心稳定' },
+          execution: { score: 80, issues: [], suggestions: [], desc: '触球准确' },
+          recovery: { score: 80, issues: [], suggestions: [], desc: '连贯性好' }
+        },
+        issues: ['带球时可以更低重心'],
+        suggestions: ['弯曲膝盖降低重心', '抬头观察场上情况']
+      };
+    }
+
+    // Utility functions
+    function getKeypoint(keypoints, name) {
+      return keypoints.find(k => k.name === name);
+    }
+
+    function calculateAngle(p1, p2, p3) {
+      if (!p1 || !p2 || !p3) return null;
+
+      const v1 = { x: p1.x - p2.x, y: p1.y - p2.y };
+      const v2 = { x: p3.x - p2.x, y: p3.y - p2.y };
+
+      const dot = v1.x * v2.x + v1.y * v2.y;
+      const mag1 = Math.sqrt(v1.x * v1.x + v1.y * v1.y);
+      const mag2 = Math.sqrt(v2.x * v2.x + v2.y * v2.y);
+
+      if (mag1 === 0 || mag2 === 0) return null;
+
+      const cos = dot / (mag1 * mag2);
+      const angle = Math.acos(Math.max(-1, Math.min(1, cos))) * (180 / Math.PI);
+
+      return angle;
+    }
+
+    // Register service worker
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/service-worker.js')
+          .then(registration => {
+            console.log('SW registered:', registration.scope);
+          })
+          .catch(err => {
+            console.log('SW registration failed:', err);
+          });
+      });
+    }
+  </script>
+</body>
+</html>
