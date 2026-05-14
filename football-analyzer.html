@@ -684,7 +684,7 @@
     let isAnalyzing = false;
     let collectedPoses = [];
     let analysisResults = [];
-    let ballDetectionResult = { detected: false, count: 0, ratio: 0 };
+    let ballDetectionResult = { detected: false, count: 0, ratio: 0, ballPosition: 'unknown', ballNearHands: 0, ballNearFeet: 0 };
 
     const KEYPOINT_NAMES = [
       'nose', 'left_eye_inner', 'left_eye', 'left_eye_outer',
@@ -984,120 +984,106 @@
       return '#0000ff'; // Lower body
     }
 
-    // Ball detection - looks for round objects with typical ball colors
+    // Ball detection - detects ball position relative to body
+    // Returns: { detected, position: 'feet'|'hands'|'unknown' }
     function detectBallInFrame(videoEl, canvasEl) {
       try {
-        // Draw current video frame to canvas
         canvasEl.width = videoEl.videoWidth || 320;
         canvasEl.height = videoEl.videoHeight || 240;
         const ctx = canvasEl.getContext('2d');
         ctx.drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
         
-        // Get image data
         const imageData = ctx.getImageData(0, 0, canvasEl.width, canvasEl.height);
         const data = imageData.data;
-        
-        // Look for circular shapes with ball-like colors
-        // Football/soccer ball: typically white with black patterns, or colored
-        // Basketball: orange/brown
-        // We look for circular/round objects in the lower half of the frame
-        
         const w = canvasEl.width;
         const h = canvasEl.height;
-        const startY = Math.floor(h * 0.5); // Focus on lower half where feet are
         
-        // Find clusters of pixels that could be a ball
-        // Strategy: look for regions with contrasting colors that form a roughly circular shape
-        for (let y = startY; y < h; y += 4) {
+        // Track where ball is detected: upper body (hands) or lower body (feet)
+        let upperBallCount = 0; // Ball near hands/wrists (y < 0.5)
+        let lowerBallCount = 0; // Ball near feet/ankles (y > 0.5)
+        
+        // Scan entire frame for ball-like objects
+        for (let y = 0; y < h; y += 4) {
           for (let x = 0; x < w; x += 4) {
             const idx = (y * w + x) * 4;
-            
-            // Check if this pixel has significant color difference from background
-            const r = data[idx];
-            const g = data[idx + 1];
-            const b = data[idx + 2];
-            
-            // Simple blob detection: look for regions with color that stands out
-            // White ball: high brightness, low saturation
-            // Colored ball: distinct color from green grass/background
+            const r = data[idx], g = data[idx + 1], b = data[idx + 2];
             const brightness = (r + g + b) / 3;
             const saturation = Math.max(r, g, b) - Math.min(r, g, b);
             
-            // Detect white/light colored ball
-            if (brightness > 180 && saturation < 50) {
-              // Check surrounding area for circular pattern
+            // Detect white/light ball (soccer ball)
+            if (brightness > 180 && saturation < 60) {
               let pixelCount = 0;
               let minX = x, maxX = x, minY = y, maxY = y;
               
-              for (let dy = -20; dy <= 20; dy += 4) {
-                for (let dx = -20; dx <= 20; dx += 4) {
-                  const ny = y + dy;
-                  const nx = x + dx;
+              for (let dy = -16; dy <= 16; dy += 4) {
+                for (let dx = -16; dx <= 16; dx += 4) {
+                  const ny = y + dy, nx = x + dx;
                   if (ny >= 0 && ny < h && nx >= 0 && nx < w) {
                     const nIdx = (ny * w + nx) * 4;
-                    const nBright = (data[nIdx] + data[nIdx + 1] + data[nIdx + 2]) / 3;
-                    const nSat = Math.max(data[nIdx], data[nIdx + 1], data[nIdx + 2]) - 
-                                 Math.min(data[nIdx], data[nIdx + 1], data[nIdx + 2]);
-                    if (nBright > 180 && nSat < 50) {
+                    const nBright = (data[nIdx] + data[nIdx+1] + data[nIdx+2]) / 3;
+                    const nSat = Math.max(data[nIdx], data[nIdx+1], data[nIdx+2]) - 
+                                 Math.min(data[nIdx], data[nIdx+1], data[nIdx+2]);
+                    if (nBright > 180 && nSat < 60) {
                       pixelCount++;
-                      minX = Math.min(minX, nx);
-                      maxX = Math.max(maxX, nx);
-                      minY = Math.min(minY, ny);
-                      maxY = Math.max(maxY, ny);
+                      minX = Math.min(minX, nx); maxX = Math.max(maxX, nx);
+                      minY = Math.min(minY, ny); maxY = Math.max(maxY, ny);
                     }
                   }
                 }
               }
               
-              // Check if cluster is roughly circular (width ≈ height, reasonable size)
-              const width = maxX - minX;
-              const height = maxY - minY;
-              if (pixelCount > 15 && width > 10 && width < 80 && height > 10 && height < 80) {
+              const width = maxX - minX, height = maxY - minY;
+              if (pixelCount > 10 && width > 8 && width < 90 && height > 8 && height < 90) {
                 const aspectRatio = Math.min(width, height) / Math.max(width, height);
-                if (aspectRatio > 0.6) {
-                  return true;
+                if (aspectRatio > 0.5) {
+                  const centerY = (minY + maxY) / 2 / h;
+                  if (centerY < 0.55) upperBallCount++;
+                  else lowerBallCount++;
                 }
               }
             }
             
-            // Detect colored ball (orange/red - basketball or colored football)
-            if (r > 150 && g < 120 && b < 100 && brightness > 100) {
+            // Detect orange/brown ball (basketball)
+            if (r > 140 && g > 80 && g < 130 && b < 100 && brightness > 100) {
               let pixelCount = 0;
               let minX = x, maxX = x, minY = y, maxY = y;
               
-              for (let dy = -20; dy <= 20; dy += 4) {
-                for (let dx = -20; dx <= 20; dx += 4) {
-                  const ny = y + dy;
-                  const nx = x + dx;
+              for (let dy = -16; dy <= 16; dy += 4) {
+                for (let dx = -16; dx <= 16; dx += 4) {
+                  const ny = y + dy, nx = x + dx;
                   if (ny >= 0 && ny < h && nx >= 0 && nx < w) {
                     const nIdx = (ny * w + nx) * 4;
-                    if (data[nIdx] > 150 && data[nIdx + 1] < 120 && data[nIdx + 2] < 100) {
+                    if (data[nIdx] > 140 && data[nIdx+1] > 80 && data[nIdx+1] < 130 && data[nIdx+2] < 100) {
                       pixelCount++;
-                      minX = Math.min(minX, nx);
-                      maxX = Math.max(maxX, nx);
-                      minY = Math.min(minY, ny);
-                      maxY = Math.max(maxY, ny);
+                      minX = Math.min(minX, nx); maxX = Math.max(maxX, nx);
+                      minY = Math.min(minY, ny); maxY = Math.max(maxY, ny);
                     }
                   }
                 }
               }
               
-              const width = maxX - minX;
-              const height = maxY - minY;
-              if (pixelCount > 10 && width > 10 && width < 80 && height > 10 && height < 80) {
+              const width = maxX - minX, height = maxY - minY;
+              if (pixelCount > 8 && width > 8 && width < 90 && height > 8 && height < 90) {
                 const aspectRatio = Math.min(width, height) / Math.max(width, height);
-                if (aspectRatio > 0.5) {
-                  return true;
+                if (aspectRatio > 0.4) {
+                  const centerY = (minY + maxY) / 2 / h;
+                  if (centerY < 0.55) upperBallCount++;
+                  else lowerBallCount++;
                 }
               }
             }
           }
         }
         
-        return false;
+        return {
+          detected: upperBallCount > 0 || lowerBallCount > 0,
+          upperCount: upperBallCount,
+          lowerCount: lowerBallCount,
+          position: upperBallCount > lowerBallCount ? 'hands' : 'feet'
+        };
       } catch (e) {
         console.error('Ball detection error:', e);
-        return false;
+        return { detected: false, upperCount: 0, lowerCount: 0, position: 'unknown' };
       }
     }
 
@@ -1130,6 +1116,8 @@
 
         // Ball detection results across frames
         let ballDetectedCount = 0;
+        let ballNearHands = 0;  // Ball detected in upper body area (hands level)
+        let ballNearFeet = 0;   // Ball detected in lower body area (feet level)
 
         for (let i = 0; i < frames && isAnalyzing; i++) {
           const seekTime = Math.min(i * timeStep, duration - 0.1);
@@ -1154,10 +1142,16 @@
           
           console.log(`Frame ${i+1}/${frames} @ ${seekTime.toFixed(2)}s | readyState: ${video.readyState}`);
           
-          // Detect ball in this frame
-          if (detectBallInFrame(video, canvas)) {
+          // Detect ball in this frame and track position
+          const ballResult = detectBallInFrame(video, canvas);
+          if (ballResult.detected) {
             ballDetectedCount++;
-            console.log(`  ⚽ Ball detected in frame ${i+1}`);
+            if (ballResult.position === 'hands') {
+              ballNearHands++;
+            } else {
+              ballNearFeet++;
+            }
+            console.log(`  ⚽ Ball detected in frame ${i+1} (position: ${ballResult.position})`);
           }
           
           // Try to detect pose
@@ -1183,14 +1177,19 @@
           document.getElementById('progressValue').textContent = `${Math.round(progress)}%`;
         }
         
-        // Store ball detection result
+        // Store ball detection result with position info
         ballDetectionResult = {
           detected: ballDetectedCount > 0,
           count: ballDetectedCount,
-          ratio: ballDetectedCount / frames
+          ratio: ballDetectedCount / frames,
+          ballNearHands,
+          ballNearFeet,
+          ballPosition: ballNearHands > ballNearFeet ? 'hands' : 'feet'
         };
         console.log(`\n=== Ball Detection ===`);
-        console.log(`Frames with ball: ${ballDetectedCount}/${frames} (${(ballDetectionResult.ratio * 100).toFixed(0)}%)`);
+        console.log(`Frames with ball: ${ballDetectedCount}/${frames}`);
+        console.log(`Ball near hands: ${ballNearHands}, Ball near feet: ${ballNearFeet}`);
+        console.log(`Ball position: ${ballDetectionResult.ballPosition}`);
 
         isAnalyzing = false;
         hideStatus();
@@ -1473,8 +1472,6 @@
       let verticalMovement = 0; // 垂直移动(攀爬/跳跃特征)
       let horizontalMovement = 0; // 水平移动(带球特征)
       let standingStability = 0; // 站立稳定性
-      let armsOverHeadFrames = 0; // 手臂举过头顶的帧数(篮球投篮特征)
-      let totalAnalyzedFrames = 0;
 
       const distances = [];
       const speeds = [];
@@ -1542,19 +1539,6 @@
           }
         }
         
-        // KEY: Detect basketball shooting (arms raised above head)
-        // Basketball shot: wrists significantly above shoulders and head
-        totalAnalyzedFrames++;
-        const rightWrist = getKeypoint(curr, 'right_wrist');
-        if (leftWrist && leftShoulder) {
-          // Wrist above shoulder (y is smaller = higher in frame)
-          const leftArmUp = leftWrist.y < leftShoulder.y - 0.1;
-          const rightArmUp = rightWrist && rightWrist.y < (getKeypoint(curr, 'right_shoulder')?.y || 1) - 0.1;
-          if (leftArmUp && rightArmUp) {
-            armsOverHeadFrames++;
-          }
-        }
-        
         // Check vertical vs horizontal movement
         const noseCurr = getKeypoint(curr, 'nose');
         const nosePrev = getKeypoint(prev, 'nose');
@@ -1599,26 +1583,25 @@
         armSwingRange,
         verticalMovement,
         horizontalMovement,
-        standingStability,
-        armsOverHeadFrames,
-        armsOverHeadRatio: totalAnalyzedFrames > 0 ? armsOverHeadFrames / totalAnalyzedFrames : 0
+        standingStability
       };
     }
 
     function validateShootingAction(motion, poses) {
-      // Shooting characteristics - STRICT validation with basketball rejection:
+      // Shooting characteristics - BALL POSITION based validation
       
       const hasHighSpeed = motion.maxLegSwingSpeed > 0.025;
       const hasFullExtension = motion.maxKneeAngle > 145;
       const hasDistanceVariation = motion.ankleHipDistanceVariation > 0.05;
       const hasBodyRotation = motion.bodyRotationRange > 0.04;
       const hasAnyLegMovement = motion.maxLegSwingSpeed > 0.015;
-      
-      // Basketball shooting detection: arms raised above head in >30% of frames
-      const isBasketballShot = motion.armsOverHeadRatio > 0.3;
-      
-      // Check for climbing/jumping (vertical dominant movement)
       const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 2.0;
+      
+      // KEY: Check ball position from ballDetectionResult
+      // Football: ball near feet (lower body)
+      // Basketball: ball near hands (upper body)
+      const isBasketball = ballDetectionResult.ballPosition === 'hands';
+      const ballAtFeet = ballDetectionResult.ballPosition === 'feet';
       
       // Calculate confidence
       let confidence = 0;
@@ -1629,9 +1612,12 @@
       if (hasAnyLegMovement) confidence += 0.1;
       if (isNotClimbing) confidence += 0.05;
       
-      // MAJOR penalty for basketball-like arm positions
-      if (isBasketballShot) {
-        confidence -= 0.4; // Heavy penalty: basketball shooting posture
+      // BONUS: ball at feet strongly confirms football
+      if (ballAtFeet) confidence += 0.1;
+      
+      // MAJOR penalty if ball is near hands (basketball)
+      if (isBasketball) {
+        confidence -= 0.5;
       }
       
       // Light penalty for extreme vertical movement
@@ -1643,11 +1629,11 @@
 
       if (confidence >= 0.45) {
         return { detected: true, confidence, reason: '' };
-      } else if (isBasketballShot) {
+      } else if (isBasketball) {
         return {
           detected: false,
           confidence,
-          reason: '检测到投篮姿势（双手举过头顶），这是篮球动作而非足球射门。足球射门时手臂不会举过头顶。'
+          reason: '检测到球在身体中上部（手部区域），这是篮球动作。足球的球应该在脚附近。'
         };
       } else if (confidence >= 0.3) {
         return {
@@ -1665,7 +1651,7 @@
     }
 
     function validatePassingAction(motion, poses) {
-      // Passing characteristics - BALANCED validation with basketball rejection
+      // Passing characteristics - BALL POSITION based validation
       
       const hasLegMovement = motion.maxLegSwingSpeed > 0.015;
       const hasControlledAngles = motion.maxKneeAngle > 80 && motion.maxKneeAngle < 160;
@@ -1673,8 +1659,9 @@
       const hasModerateRotation = motion.bodyRotationRange > 0.02;
       const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 2.0;
       
-      // Basketball rejection: arms overhead
-      const isBasketballShot = motion.armsOverHeadRatio > 0.3;
+      // Ball position check
+      const isBasketball = ballDetectionResult.ballPosition === 'hands';
+      const ballAtFeet = ballDetectionResult.ballPosition === 'feet';
       
       let confidence = 0;
       if (hasLegMovement) confidence += 0.25;
@@ -1682,24 +1669,20 @@
       if (hasDistanceVariation) confidence += 0.25;
       if (hasModerateRotation) confidence += 0.15;
       if (isNotClimbing) confidence += 0.15;
+      if (ballAtFeet) confidence += 0.1;
       
-      // Penalty for basketball-like arm positions
-      if (isBasketballShot) confidence -= 0.35;
-      
-      // Light penalty for extreme vertical movement
-      if (!isNotClimbing && motion.verticalMovement > motion.horizontalMovement * 3) {
-        confidence -= 0.15;
-      }
+      // Major penalty if ball near hands (basketball)
+      if (isBasketball) confidence -= 0.5;
       
       confidence = Math.max(0, Math.min(1, confidence));
 
       if (confidence >= 0.45) {
         return { detected: true, confidence, reason: '' };
-      } else if (isBasketballShot) {
+      } else if (isBasketball) {
         return {
           detected: false,
           confidence,
-          reason: '检测到投篮姿势（双手举过头顶），这是篮球动作而非足球传球。'
+          reason: '检测到球在身体中上部（手部区域），这是篮球动作。足球的球应该在脚附近。'
         };
       } else if (confidence >= 0.3) {
         return {
@@ -1717,39 +1700,36 @@
     }
 
     function validateDribblingAction(motion, poses) {
-      // Dribbling characteristics - BALANCED validation with basketball rejection
+      // Dribbling characteristics - BALL POSITION based validation
       
       const hasLegMovement = motion.maxLegSwingSpeed > 0.01;
       const hasLowStance = motion.minKneeAngle < 155;
       const hasHorizontalMovement = motion.horizontalMovement > 0.005;
       const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 2.5 || motion.horizontalMovement > 0.005;
       
-      // Basketball rejection: arms overhead
-      const isBasketballShot = motion.armsOverHeadRatio > 0.3;
+      // Ball position check
+      const isBasketball = ballDetectionResult.ballPosition === 'hands';
+      const ballAtFeet = ballDetectionResult.ballPosition === 'feet';
       
       let confidence = 0;
       if (hasLegMovement) confidence += 0.25;
       if (hasLowStance) confidence += 0.2;
       if (hasHorizontalMovement) confidence += 0.3;
       if (isNotClimbing) confidence += 0.25;
+      if (ballAtFeet) confidence += 0.1;
       
-      // Penalty for basketball-like arm positions
-      if (isBasketballShot) confidence -= 0.35;
-      
-      // Only penalize extreme vertical movement
-      if (motion.verticalMovement > motion.horizontalMovement * 4 && motion.horizontalMovement < 0.003) {
-        confidence -= 0.15;
-      }
+      // Major penalty if ball near hands (basketball)
+      if (isBasketball) confidence -= 0.5;
       
       confidence = Math.max(0, Math.min(1, confidence));
 
       if (confidence >= 0.45) {
         return { detected: true, confidence, reason: '' };
-      } else if (isBasketballShot) {
+      } else if (isBasketball) {
         return {
           detected: false,
           confidence,
-          reason: '检测到投篮姿势（双手举过头顶），这是篮球动作而非足球带球。'
+          reason: '检测到球在身体中上部（手部区域），这是篮球动作。足球的球应该在脚附近。'
         };
       } else if (confidence >= 0.3) {
         return {
@@ -1764,6 +1744,7 @@
           reason: '未检测到带球动作。请上传人物带球移动的视频。'
         };
       }
+    }
     }
 
     // Football action analysis engine
