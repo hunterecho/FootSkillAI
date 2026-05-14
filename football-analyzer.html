@@ -1453,143 +1453,125 @@
     }
 
     function validateShootingAction(motion, poses) {
-      // Shooting characteristics - STRICT validation:
-      // 1. High leg swing speed with acceleration (explosive movement)
-      // 2. Large knee extension AND significant ankle-hip distance variation
-      // 3. Significant body rotation with arm coordination
-      // 4. Clear backswing and follow-through phases
-      // 5. NOT climbing/jumping (low vertical movement relative to horizontal)
+      // Shooting characteristics - BALANCED validation:
+      // Focus on core indicators, don't over-penalize
       
-      const hasHighSpeed = motion.maxLegSwingSpeed > 0.04; // Increased threshold
-      const hasAcceleration = motion.kneeAcceleration > 0.01; // Explosive movement
-      const hasFullExtension = motion.maxKneeAngle > 155; // Increased from 150
-      const hasDistanceVariation = motion.ankleHipDistanceVariation > 0.08; // Kicking creates large variation
-      const hasBodyRotation = motion.bodyRotationRange > 0.06; // Increased threshold
-      const hasArmCoordination = motion.armSwingRange > 30; // Arm swings during shooting
-      const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 1.5; // Not primarily vertical
+      const hasHighSpeed = motion.maxLegSwingSpeed > 0.025;
+      const hasFullExtension = motion.maxKneeAngle > 145;
+      const hasDistanceVariation = motion.ankleHipDistanceVariation > 0.05;
+      const hasBodyRotation = motion.bodyRotationRange > 0.04;
+      const hasAnyLegMovement = motion.maxLegSwingSpeed > 0.015;
       
-      // Calculate confidence with weighted factors
+      // Check for climbing/jumping (vertical dominant movement)
+      const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 2.0;
+      
+      // Calculate confidence
       let confidence = 0;
-      if (hasHighSpeed) confidence += 0.2;
-      if (hasAcceleration) confidence += 0.15;
-      if (hasFullExtension) confidence += 0.15;
-      if (hasDistanceVariation) confidence += 0.2; // Key indicator
+      if (hasHighSpeed) confidence += 0.25;
+      if (hasFullExtension) confidence += 0.2;
+      if (hasDistanceVariation) confidence += 0.25;
       if (hasBodyRotation) confidence += 0.15;
-      if (hasArmCoordination) confidence += 0.1;
+      if (hasAnyLegMovement) confidence += 0.1;
       if (isNotClimbing) confidence += 0.05;
       
-      // Penalty for non-football movements
-      if (!isNotClimbing) confidence -= 0.3; // Climbing/jumping penalty
-      if (motion.standingStability > 0.02) confidence -= 0.1; // Too much displacement
+      // Light penalty only for extreme cases
+      if (!isNotClimbing && motion.verticalMovement > motion.horizontalMovement * 3) {
+        confidence -= 0.2;
+      }
       
       confidence = Math.max(0, Math.min(1, confidence));
 
-      if (confidence >= 0.7) {
+      if (confidence >= 0.5) {
         return { detected: true, confidence, reason: '' };
-      } else if (confidence >= 0.4) {
+      } else if (confidence >= 0.3) {
         return {
           detected: false,
           confidence,
-          reason: '检测到腿部动作，但缺乏完整的射门特征。真正的射门需要：爆发性的摆腿速度、明显的脚踝-髋部距离变化、身体转动配合手臂摆动。'
+          reason: '检测到人物活动，但动作特征与射门差异较大。请确保视频包含助跑、摆腿、击球等射门动作环节。'
         };
       } else {
         return {
           detected: false,
           confidence,
-          reason: '未检测到射门动作。视频中的动作模式与射门不符（可能是篮球、攀爬或其他运动）。请上传包含完整射门过程（助跑→摆腿→击球→随挥）的视频。'
+          reason: '未检测到射门动作。请上传人物执行射门动作的视频，确保全身在画面中。'
         };
       }
     }
 
     function validatePassingAction(motion, poses) {
-      // Passing characteristics - STRICT validation:
-      // 1. Moderate leg movement with controlled acceleration
-      // 2. Controlled knee angles (typically 90-150°)
-      // 3. Less body rotation than shooting but still present
-      // 4. Smooth, controlled motion with ankle-hip variation
-      // 5. NOT vertical climbing/jumping
+      // Passing characteristics - BALANCED validation
       
-      const hasModerateSpeed = motion.maxLegSwingSpeed > 0.025 && motion.maxLegSwingSpeed < 0.09;
-      const hasControlledAccel = motion.kneeAcceleration > 0.005 && motion.kneeAcceleration < 0.03;
-      const hasControlledAngles = motion.maxKneeAngle > 85 && motion.maxKneeAngle < 155;
-      const hasDistanceVariation = motion.ankleHipDistanceVariation > 0.05; // Kicking motion
-      const hasSomeRotation = motion.bodyRotationRange > 0.03 && motion.bodyRotationRange < 0.12;
-      const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 1.3;
+      const hasLegMovement = motion.maxLegSwingSpeed > 0.015;
+      const hasControlledAngles = motion.maxKneeAngle > 80 && motion.maxKneeAngle < 160;
+      const hasDistanceVariation = motion.ankleHipDistanceVariation > 0.03;
+      const hasModerateRotation = motion.bodyRotationRange > 0.02;
+      const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 2.0;
       
       let confidence = 0;
-      if (hasModerateSpeed) confidence += 0.2;
-      if (hasControlledAccel) confidence += 0.15;
-      if (hasControlledAngles) confidence += 0.15;
-      if (hasDistanceVariation) confidence += 0.25; // Key indicator for any kicking
-      if (hasSomeRotation) confidence += 0.15;
-      if (isNotClimbing) confidence += 0.1;
+      if (hasLegMovement) confidence += 0.25;
+      if (hasControlledAngles) confidence += 0.2;
+      if (hasDistanceVariation) confidence += 0.25;
+      if (hasModerateRotation) confidence += 0.15;
+      if (isNotClimbing) confidence += 0.15;
       
-      // Penalty for non-football movements
-      if (!isNotClimbing) confidence -= 0.3;
-      if (motion.maxLegSwingSpeed > 0.1) confidence -= 0.15; // Too fast for passing
+      // Light penalty only for extreme vertical movement
+      if (!isNotClimbing && motion.verticalMovement > motion.horizontalMovement * 3) {
+        confidence -= 0.2;
+      }
       
       confidence = Math.max(0, Math.min(1, confidence));
 
-      if (confidence >= 0.65) {
+      if (confidence >= 0.5) {
         return { detected: true, confidence, reason: '' };
-      } else if (confidence >= 0.35) {
+      } else if (confidence >= 0.3) {
         return {
           detected: false,
           confidence,
-          reason: '检测到腿部动作，但不符合传球特征。传球需要精准的控制和适中的力度，脚踝-髋部距离应有明显但不过度的变化。'
+          reason: '检测到人物活动，但动作特征与传球差异较大。请确保视频包含传球动作。'
         };
       } else {
         return {
           detected: false,
           confidence,
-          reason: '未检测到传球动作。视频中的动作模式与传球不符（可能是篮球投篮、攀爬或其他运动）。请上传人物执行传球动作的视频。'
+          reason: '未检测到传球动作。请上传人物执行传球动作的视频。'
         };
       }
     }
 
     function validateDribblingAction(motion, poses) {
-      // Dribbling characteristics - STRICT validation:
-      // 1. Continuous small leg movements with low acceleration
-      // 2. Lower body position (bent knees) with stability
-      // 3. Primarily HORIZONTAL forward movement
-      // 4. Repeated touch patterns (low leg extension count)
-      // 5. NOT vertical climbing/jumping
+      // Dribbling characteristics - BALANCED validation
       
-      const hasContinuousMotion = motion.maxLegSwingSpeed > 0.015 && motion.maxLegSwingSpeed < 0.06;
-      const hasLowAcceleration = motion.kneeAcceleration < 0.015; // Smooth, not explosive
-      const hasLowStance = motion.minKneeAngle < 145 && motion.minKneeAngle > 60;
-      const hasHorizontalMovement = motion.horizontalMovement > motion.verticalMovement * 0.8;
-      const hasRepeatedTouch = motion.totalFrames > 15 && motion.legExtensionCount < poses.length * 0.25;
-      const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 1.2;
+      const hasLegMovement = motion.maxLegSwingSpeed > 0.01;
+      const hasLowStance = motion.minKneeAngle < 155;
+      const hasHorizontalMovement = motion.horizontalMovement > 0.005;
+      const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 2.5 || motion.horizontalMovement > 0.005;
       
       let confidence = 0;
-      if (hasContinuousMotion) confidence += 0.2;
-      if (hasLowAcceleration) confidence += 0.15;
-      if (hasLowStance) confidence += 0.15;
-      if (hasHorizontalMovement) confidence += 0.2;
-      if (hasRepeatedTouch) confidence += 0.15;
-      if (isNotClimbing) confidence += 0.15;
+      if (hasLegMovement) confidence += 0.25;
+      if (hasLowStance) confidence += 0.2;
+      if (hasHorizontalMovement) confidence += 0.3;
+      if (isNotClimbing) confidence += 0.25;
       
-      // Penalty for non-dribbling movements
-      if (!isNotClimbing) confidence -= 0.35; // Climbing penalty
-      if (motion.kneeAcceleration > 0.02) confidence -= 0.15; // Too explosive for dribbling
-      if (motion.standingStability > 0.015) confidence -= 0.1; // Too much displacement
+      // Only penalize extreme vertical movement
+      if (motion.verticalMovement > motion.horizontalMovement * 4 && motion.horizontalMovement < 0.003) {
+        confidence -= 0.2;
+      }
       
       confidence = Math.max(0, Math.min(1, confidence));
 
-      if (confidence >= 0.65) {
+      if (confidence >= 0.45) {
         return { detected: true, confidence, reason: '' };
-      } else if (confidence >= 0.35) {
+      } else if (confidence >= 0.3) {
         return {
           detected: false,
           confidence,
-          reason: '检测到移动，但不符合带球特征。带球需要水平方向的连续移动、较低的重心、平滑的腿部动作（无爆发性加速）。'
+          reason: '检测到人物活动，但动作特征与带球差异较大。带球通常有水平方向的移动和连续触球。'
         };
       } else {
         return {
           detected: false,
           confidence,
-          reason: '未检测到带球动作。视频中的动作模式与带球不符（可能是攀爬、跳跃或其他运动）。请上传人物带球移动的视频，保持低重心并连续触球。'
+          reason: '未检测到带球动作。请上传人物带球移动的视频。'
         };
       }
     }
