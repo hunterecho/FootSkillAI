@@ -1254,11 +1254,40 @@
       document.getElementById('results').classList.remove('active');
       document.getElementById('videoInput').value = '';
 
-      // Reset score circle
-      document.getElementById('scoreCircle').style.strokeDashoffset = 377;
+      // Restore score section and reset circle
+      const scoreSection = document.getElementById('scoreSection');
+      const scoreCircle = document.getElementById('scoreCircle');
+      if (scoreCircle) {
+        scoreCircle.style.strokeDashoffset = 377;
+        scoreCircle.style.stroke = '#1a73e8';
+      }
+      const scoreValue = document.getElementById('scoreValue');
+      if (scoreValue) {
+        scoreValue.textContent = '0';
+        scoreValue.style.color = '';
+      }
+      const scoreGrade = document.getElementById('scoreGrade');
+      if (scoreGrade) {
+        scoreGrade.textContent = '待分析';
+      }
+      // Restore original score section content if it was replaced
+      if (scoreSection && !document.getElementById('scoreCircle')) {
+        scoreSection.innerHTML = `
+          <div class="score-circle">
+            <svg width="140" height="140" viewBox="0 0 140 140">
+              <circle class="score-circle-bg" cx="70" cy="70" r="60"></circle>
+              <circle class="score-circle-fill" id="scoreCircle" cx="70" cy="70" r="60"
+                stroke-dasharray="377" stroke-dashoffset="377" stroke="#1a73e8"></circle>
+            </svg>
+            <div class="score-value" id="scoreValue">0</div>
+          </div>
+          <div class="score-label">综合评分</div>
+          <div class="score-grade" id="scoreGrade">待分析</div>
+        `;
+      }
 
       // Clear video
-      video.src = '';
+      if (video) video.src = '';
     }
 
     function showStatus(text) {
