@@ -1473,6 +1473,8 @@
       let verticalMovement = 0; // 垂直移动(攀爬/跳跃特征)
       let horizontalMovement = 0; // 水平移动(带球特征)
       let standingStability = 0; // 站立稳定性
+      let armsOverHeadFrames = 0; // 手臂举过头顶的帧数(篮球投篮特征)
+      let totalAnalyzedFrames = 0;
 
       const distances = [];
       const speeds = [];
@@ -1540,6 +1542,19 @@
           }
         }
         
+        // KEY: Detect basketball shooting (arms raised above head)
+        // Basketball shot: wrists significantly above shoulders and head
+        totalAnalyzedFrames++;
+        const rightWrist = getKeypoint(curr, 'right_wrist');
+        if (leftWrist && leftShoulder) {
+          // Wrist above shoulder (y is smaller = higher in frame)
+          const leftArmUp = leftWrist.y < leftShoulder.y - 0.1;
+          const rightArmUp = rightWrist && rightWrist.y < (getKeypoint(curr, 'right_shoulder')?.y || 1) - 0.1;
+          if (leftArmUp && rightArmUp) {
+            armsOverHeadFrames++;
+          }
+        }
+        
         // Check vertical vs horizontal movement
         const noseCurr = getKeypoint(curr, 'nose');
         const nosePrev = getKeypoint(prev, 'nose');
@@ -1584,19 +1599,23 @@
         armSwingRange,
         verticalMovement,
         horizontalMovement,
-        standingStability
+        standingStability,
+        armsOverHeadFrames,
+        armsOverHeadRatio: totalAnalyzedFrames > 0 ? armsOverHeadFrames / totalAnalyzedFrames : 0
       };
     }
 
     function validateShootingAction(motion, poses) {
-      // Shooting characteristics - BALANCED validation:
-      // Focus on core indicators, don't over-penalize
+      // Shooting characteristics - STRICT validation with basketball rejection:
       
       const hasHighSpeed = motion.maxLegSwingSpeed > 0.025;
       const hasFullExtension = motion.maxKneeAngle > 145;
       const hasDistanceVariation = motion.ankleHipDistanceVariation > 0.05;
       const hasBodyRotation = motion.bodyRotationRange > 0.04;
       const hasAnyLegMovement = motion.maxLegSwingSpeed > 0.015;
+      
+      // Basketball shooting detection: arms raised above head in >30% of frames
+      const isBasketballShot = motion.armsOverHeadRatio > 0.3;
       
       // Check for climbing/jumping (vertical dominant movement)
       const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 2.0;
@@ -1610,15 +1629,26 @@
       if (hasAnyLegMovement) confidence += 0.1;
       if (isNotClimbing) confidence += 0.05;
       
-      // Light penalty only for extreme cases
+      // MAJOR penalty for basketball-like arm positions
+      if (isBasketballShot) {
+        confidence -= 0.4; // Heavy penalty: basketball shooting posture
+      }
+      
+      // Light penalty for extreme vertical movement
       if (!isNotClimbing && motion.verticalMovement > motion.horizontalMovement * 3) {
-        confidence -= 0.2;
+        confidence -= 0.15;
       }
       
       confidence = Math.max(0, Math.min(1, confidence));
 
-      if (confidence >= 0.5) {
+      if (confidence >= 0.45) {
         return { detected: true, confidence, reason: '' };
+      } else if (isBasketballShot) {
+        return {
+          detected: false,
+          confidence,
+          reason: '检测到投篮姿势（双手举过头顶），这是篮球动作而非足球射门。足球射门时手臂不会举过头顶。'
+        };
       } else if (confidence >= 0.3) {
         return {
           detected: false,
@@ -1635,13 +1665,16 @@
     }
 
     function validatePassingAction(motion, poses) {
-      // Passing characteristics - BALANCED validation
+      // Passing characteristics - BALANCED validation with basketball rejection
       
       const hasLegMovement = motion.maxLegSwingSpeed > 0.015;
       const hasControlledAngles = motion.maxKneeAngle > 80 && motion.maxKneeAngle < 160;
       const hasDistanceVariation = motion.ankleHipDistanceVariation > 0.03;
       const hasModerateRotation = motion.bodyRotationRange > 0.02;
       const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 2.0;
+      
+      // Basketball rejection: arms overhead
+      const isBasketballShot = motion.armsOverHeadRatio > 0.3;
       
       let confidence = 0;
       if (hasLegMovement) confidence += 0.25;
@@ -1650,15 +1683,24 @@
       if (hasModerateRotation) confidence += 0.15;
       if (isNotClimbing) confidence += 0.15;
       
-      // Light penalty only for extreme vertical movement
+      // Penalty for basketball-like arm positions
+      if (isBasketballShot) confidence -= 0.35;
+      
+      // Light penalty for extreme vertical movement
       if (!isNotClimbing && motion.verticalMovement > motion.horizontalMovement * 3) {
-        confidence -= 0.2;
+        confidence -= 0.15;
       }
       
       confidence = Math.max(0, Math.min(1, confidence));
 
-      if (confidence >= 0.5) {
+      if (confidence >= 0.45) {
         return { detected: true, confidence, reason: '' };
+      } else if (isBasketballShot) {
+        return {
+          detected: false,
+          confidence,
+          reason: '检测到投篮姿势（双手举过头顶），这是篮球动作而非足球传球。'
+        };
       } else if (confidence >= 0.3) {
         return {
           detected: false,
@@ -1675,12 +1717,15 @@
     }
 
     function validateDribblingAction(motion, poses) {
-      // Dribbling characteristics - BALANCED validation
+      // Dribbling characteristics - BALANCED validation with basketball rejection
       
       const hasLegMovement = motion.maxLegSwingSpeed > 0.01;
       const hasLowStance = motion.minKneeAngle < 155;
       const hasHorizontalMovement = motion.horizontalMovement > 0.005;
       const isNotClimbing = motion.verticalMovement < motion.horizontalMovement * 2.5 || motion.horizontalMovement > 0.005;
+      
+      // Basketball rejection: arms overhead
+      const isBasketballShot = motion.armsOverHeadRatio > 0.3;
       
       let confidence = 0;
       if (hasLegMovement) confidence += 0.25;
@@ -1688,15 +1733,24 @@
       if (hasHorizontalMovement) confidence += 0.3;
       if (isNotClimbing) confidence += 0.25;
       
+      // Penalty for basketball-like arm positions
+      if (isBasketballShot) confidence -= 0.35;
+      
       // Only penalize extreme vertical movement
       if (motion.verticalMovement > motion.horizontalMovement * 4 && motion.horizontalMovement < 0.003) {
-        confidence -= 0.2;
+        confidence -= 0.15;
       }
       
       confidence = Math.max(0, Math.min(1, confidence));
 
       if (confidence >= 0.45) {
         return { detected: true, confidence, reason: '' };
+      } else if (isBasketballShot) {
+        return {
+          detected: false,
+          confidence,
+          reason: '检测到投篮姿势（双手举过头顶），这是篮球动作而非足球带球。'
+        };
       } else if (confidence >= 0.3) {
         return {
           detected: false,
