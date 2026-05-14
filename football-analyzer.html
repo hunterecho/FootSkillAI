@@ -1085,6 +1085,13 @@
     function generateReport() {
       const analysis = analyzeFootballAction(collectedPoses, selectedAction);
 
+      // Check if action was detected
+      if (!analysis.actionDetected) {
+        showActionNotDetected(analysis);
+        return;
+      }
+
+      // Action detected - proceed with normal report
       // Update score
       const score = analysis.overallScore;
       document.getElementById('scoreValue').textContent = score;
@@ -1169,6 +1176,55 @@
       document.getElementById('results').scrollIntoView({ behavior: 'smooth' });
     }
 
+    function showActionNotDetected(analysis) {
+      // Hide progress
+      document.getElementById('progressContainer').classList.remove('active');
+
+      // Show special message in results area
+      const resultsEl = document.getElementById('results');
+      resultsEl.classList.add('active');
+
+      // Update analysis type label
+      const actionNames = {
+        shooting: '射门',
+        passing: '传球',
+        dribbling: '带球'
+      };
+      const expectedAction = analysis.expectedAction || actionNames[selectedAction] || '足球动作';
+
+      // Show detection warning
+      const scoreSection = document.getElementById('scoreSection');
+      scoreSection.innerHTML = `
+        <div style="text-align: center; padding: 40px 20px;">
+          <div style="font-size: 64px; margin-bottom: 20px;">⚠️</div>
+          <h2 style="color: var(--warning); margin-bottom: 16px;">未检测到${expectedAction}动作</h2>
+          <p style="color: var(--text-secondary); font-size: 16px; line-height: 1.8; max-width: 600px; margin: 0 auto 24px;">
+            ${analysis.detectionReason}
+          </p>
+          <div style="background: #fff3cd; border-left: 4px solid var(--warning); padding: 16px 20px; border-radius: 8px; text-align: left; max-width: 600px; margin: 0 auto;">
+            <h3 style="color: #856404; font-size: 16px; margin-bottom: 12px;">💡 建议：</h3>
+            <ul style="color: #856404; font-size: 14px; line-height: 1.8; margin: 0; padding-left: 20px;">
+              <li>确保视频中包含完整的${expectedAction}动作</li>
+              <li>拍摄时保持人物全身在画面中</li>
+              <li>光线充足，背景简洁</li>
+              <li>从侧面或斜侧面角度拍摄效果最佳</li>
+            </ul>
+          </div>
+        </div>
+      `;
+
+      // Clear other sections
+      document.getElementById('phaseGrid').innerHTML = '';
+      document.getElementById('issueList').innerHTML = '<li class="issue-item">动作未检测到，无法提供详细分析</li>';
+      document.getElementById('suggestionList').innerHTML = '<li class="suggestion-item">请重新上传包含正确动作的视频</li>';
+
+      document.getElementById('analysisType').textContent = `${expectedAction}动作检测`;
+      document.getElementById('analyzeBtn').disabled = false;
+
+      // Scroll to results
+      resultsEl.scrollIntoView({ behavior: 'smooth' });
+    }
+
     function getPhaseName(phase) {
       const names = {
         approach: '助跑阶段',
@@ -1215,6 +1271,190 @@
       document.getElementById('statusOverlay').classList.add('hidden');
     }
 
+    // Action type detection - verify if video contains the expected football action
+    function detectActionType(poses, expectedType) {
+      if (!poses || poses.length < 10) {
+        return { detected: false, confidence: 0, reason: '姿态数据不足' };
+      }
+
+      // Analyze motion patterns to determine action type
+      const motionAnalysis = analyzeMotionPatterns(poses);
+
+      switch (expectedType) {
+        case 'shooting':
+          return validateShootingAction(motionAnalysis, poses);
+        case 'passing':
+          return validatePassingAction(motionAnalysis, poses);
+        case 'dribbling':
+          return validateDribblingAction(motionAnalysis, poses);
+        default:
+          return { detected: true, confidence: 1, reason: '' };
+      }
+    }
+
+    function analyzeMotionPatterns(poses) {
+      // Calculate key motion metrics across all frames
+      let maxLegSwingSpeed = 0;
+      let avgBodyVelocity = 0;
+      let maxKneeAngle = 0;
+      let minKneeAngle = 180;
+      let bodyRotationRange = 0;
+      let legExtensionCount = 0;
+
+      for (let i = 1; i < poses.length; i++) {
+        const prev = poses[i - 1];
+        const curr = poses[i];
+
+        // Check leg swing speed (knee movement)
+        const rightKneeCurr = getKeypoint(curr, 'right_knee');
+        const rightKneePrev = getKeypoint(prev, 'right_knee');
+        const leftKneeCurr = getKeypoint(curr, 'left_knee');
+        const leftKneePrev = getKeypoint(prev, 'left_knee');
+
+        if (rightKneeCurr && rightKneePrev) {
+          const speed = Math.sqrt(
+            Math.pow(rightKneeCurr.x - rightKneePrev.x, 2) +
+            Math.pow(rightKneeCurr.y - rightKneePrev.y, 2)
+          );
+          maxLegSwingSpeed = Math.max(maxLegSwingSpeed, speed);
+        }
+
+        // Calculate knee angles
+        const rightHip = getKeypoint(curr, 'right_hip');
+        const rightAnkle = getKeypoint(curr, 'right_ankle');
+        if (rightHip && rightKneeCurr && rightAnkle) {
+          const angle = calculateAngle(rightHip, rightKneeCurr, rightAnkle);
+          if (angle) {
+            maxKneeAngle = Math.max(maxKneeAngle, angle);
+            minKneeAngle = Math.min(minKneeAngle, angle);
+            if (angle > 160) legExtensionCount++;
+          }
+        }
+
+        // Check body rotation (shoulder line angle)
+        const leftShoulder = getKeypoint(curr, 'left_shoulder');
+        const rightShoulder = getKeypoint(curr, 'right_shoulder');
+        if (leftShoulder && rightShoulder) {
+          const rotation = Math.abs(leftShoulder.y - rightShoulder.y);
+          bodyRotationRange = Math.max(bodyRotationRange, rotation);
+        }
+      }
+
+      return {
+        maxLegSwingSpeed,
+        avgBodyVelocity,
+        maxKneeAngle,
+        minKneeAngle,
+        bodyRotationRange,
+        legExtensionCount,
+        totalFrames: poses.length
+      };
+    }
+
+    function validateShootingAction(motion, poses) {
+      // Shooting characteristics:
+      // 1. High leg swing speed (>0.05 per frame)
+      // 2. Large knee extension (max angle >160°)
+      // 3. Significant body rotation
+      // 4. Clear backswing and follow-through phases
+
+      const hasHighSpeed = motion.maxLegSwingSpeed > 0.03;
+      const hasFullExtension = motion.maxKneeAngle > 150;
+      const hasBodyRotation = motion.bodyRotationRange > 0.05;
+      const hasDynamicMovement = motion.legExtensionCount > poses.length * 0.1;
+
+      const confidence = (
+        (hasHighSpeed ? 0.3 : 0) +
+        (hasFullExtension ? 0.3 : 0) +
+        (hasBodyRotation ? 0.2 : 0) +
+        (hasDynamicMovement ? 0.2 : 0)
+      );
+
+      if (confidence >= 0.6) {
+        return { detected: true, confidence, reason: '' };
+      } else if (confidence >= 0.3) {
+        return {
+          detected: false,
+          confidence,
+          reason: '检测到腿部动作，但可能不是射门动作。视频中的动作幅度较小或缺乏完整的射门技术环节（助跑、摆腿、击球、随挥）。'
+        };
+      } else {
+        return {
+          detected: false,
+          confidence,
+          reason: '未检测到明显的射门动作特征。请确保视频中包含完整的射门过程：助跑→摆腿→击球→随挥。'
+        };
+      }
+    }
+
+    function validatePassingAction(motion, poses) {
+      // Passing characteristics:
+      // 1. Moderate leg movement (less powerful than shooting)
+      // 2. Controlled knee angles (typically 90-140°)
+      // 3. Less body rotation than shooting
+      // 4. Smooth, controlled motion
+
+      const hasModerateSpeed = motion.maxLegSwingSpeed > 0.02 && motion.maxLegSwingSpeed < 0.08;
+      const hasControlledAngles = motion.maxKneeAngle > 90 && motion.maxKneeAngle < 160;
+      const hasSmoothMotion = motion.bodyRotationRange < 0.15;
+
+      const confidence = (
+        (hasModerateSpeed ? 0.35 : 0) +
+        (hasControlledAngles ? 0.35 : 0) +
+        (hasSmoothMotion ? 0.3 : 0)
+      );
+
+      if (confidence >= 0.6) {
+        return { detected: true, confidence, reason: '' };
+      } else if (confidence >= 0.3) {
+        return {
+          detected: false,
+          confidence,
+          reason: '检测到腿部动作，但可能不是传球动作。传球通常需要更精准的控制和适中的力度。'
+        };
+      } else {
+        return {
+          detected: false,
+          confidence,
+          reason: '未检测到明显的传球动作特征。请确保视频中人物正在执行传球动作，注意支撑脚位置和触球部位。'
+        };
+      }
+    }
+
+    function validateDribblingAction(motion, poses) {
+      // Dribbling characteristics:
+      // 1. Continuous small leg movements
+      // 2. Lower body position (bent knees)
+      // 3. Forward body movement
+      // 4. Repeated touch patterns
+
+      const hasContinuousMotion = motion.maxLegSwingSpeed > 0.01;
+      const hasLowStance = motion.minKneeAngle < 140;
+      const hasRepeatedTouch = motion.totalFrames > 20 && motion.legExtensionCount < poses.length * 0.3;
+
+      const confidence = (
+        (hasContinuousMotion ? 0.35 : 0) +
+        (hasLowStance ? 0.35 : 0) +
+        (hasRepeatedTouch ? 0.3 : 0)
+      );
+
+      if (confidence >= 0.6) {
+        return { detected: true, confidence, reason: '' };
+      } else if (confidence >= 0.3) {
+        return {
+          detected: false,
+          confidence,
+          reason: '检测到移动，但可能不是带球动作。带球需要连续的触球控制和较低的重心。'
+        };
+      } else {
+        return {
+          detected: false,
+          confidence,
+          reason: '未检测到明显的带球动作特征。请确保视频中人物正在带球移动，保持低重心并连续触球。'
+        };
+      }
+    }
+
     // Football action analysis engine
     function analyzeFootballAction(poses, actionType) {
       if (!poses || poses.length === 0) {
@@ -1222,10 +1462,36 @@
           overallScore: 50,
           phaseScores: {},
           issues: ['未检测到有效姿态'],
-          suggestions: ['确保视频中有人物', '光线充足', '拍摄全身画面']
+          suggestions: ['确保视频中有人物', '光线充足', '拍摄全身画面'],
+          actionDetected: false,
+          detectionReason: '姿态数据为空'
         };
       }
 
+      // First, detect if the video actually contains the expected action
+      const detection = detectActionType(poses, actionType);
+
+      if (!detection.detected) {
+        // Return early with helpful message instead of fake scores
+        const actionNames = {
+          'shooting': '射门',
+          'passing': '传球',
+          'dribbling': '带球'
+        };
+
+        return {
+          overallScore: null,
+          phaseScores: {},
+          issues: [],
+          suggestions: [],
+          actionDetected: false,
+          detectionReason: detection.reason,
+          expectedAction: actionNames[actionType] || actionType,
+          confidence: detection.confidence
+        };
+      }
+
+      // Action detected, proceed with detailed analysis
       let phaseScores = {};
       let allIssues = [];
       let allSuggestions = [];
@@ -1255,7 +1521,10 @@
         overallScore,
         phaseScores,
         issues: allIssues.slice(0, 5),
-        suggestions: allSuggestions.slice(0, 5)
+        suggestions: allSuggestions.slice(0, 5),
+        actionDetected: true,
+        detectionReason: '',
+        confidence: detection.confidence
       };
     }
 
