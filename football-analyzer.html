@@ -684,6 +684,7 @@
     let isAnalyzing = false;
     let collectedPoses = [];
     let analysisResults = [];
+    let ballDetectionResult = { detected: false, count: 0, ratio: 0 };
 
     const KEYPOINT_NAMES = [
       'nose', 'left_eye_inner', 'left_eye', 'left_eye_outer',
@@ -983,6 +984,123 @@
       return '#0000ff'; // Lower body
     }
 
+    // Ball detection - looks for round objects with typical ball colors
+    function detectBallInFrame(videoEl, canvasEl) {
+      try {
+        // Draw current video frame to canvas
+        canvasEl.width = videoEl.videoWidth || 320;
+        canvasEl.height = videoEl.videoHeight || 240;
+        const ctx = canvasEl.getContext('2d');
+        ctx.drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
+        
+        // Get image data
+        const imageData = ctx.getImageData(0, 0, canvasEl.width, canvasEl.height);
+        const data = imageData.data;
+        
+        // Look for circular shapes with ball-like colors
+        // Football/soccer ball: typically white with black patterns, or colored
+        // Basketball: orange/brown
+        // We look for circular/round objects in the lower half of the frame
+        
+        const w = canvasEl.width;
+        const h = canvasEl.height;
+        const startY = Math.floor(h * 0.5); // Focus on lower half where feet are
+        
+        // Find clusters of pixels that could be a ball
+        // Strategy: look for regions with contrasting colors that form a roughly circular shape
+        for (let y = startY; y < h; y += 4) {
+          for (let x = 0; x < w; x += 4) {
+            const idx = (y * w + x) * 4;
+            
+            // Check if this pixel has significant color difference from background
+            const r = data[idx];
+            const g = data[idx + 1];
+            const b = data[idx + 2];
+            
+            // Simple blob detection: look for regions with color that stands out
+            // White ball: high brightness, low saturation
+            // Colored ball: distinct color from green grass/background
+            const brightness = (r + g + b) / 3;
+            const saturation = Math.max(r, g, b) - Math.min(r, g, b);
+            
+            // Detect white/light colored ball
+            if (brightness > 180 && saturation < 50) {
+              // Check surrounding area for circular pattern
+              let pixelCount = 0;
+              let minX = x, maxX = x, minY = y, maxY = y;
+              
+              for (let dy = -20; dy <= 20; dy += 4) {
+                for (let dx = -20; dx <= 20; dx += 4) {
+                  const ny = y + dy;
+                  const nx = x + dx;
+                  if (ny >= 0 && ny < h && nx >= 0 && nx < w) {
+                    const nIdx = (ny * w + nx) * 4;
+                    const nBright = (data[nIdx] + data[nIdx + 1] + data[nIdx + 2]) / 3;
+                    const nSat = Math.max(data[nIdx], data[nIdx + 1], data[nIdx + 2]) - 
+                                 Math.min(data[nIdx], data[nIdx + 1], data[nIdx + 2]);
+                    if (nBright > 180 && nSat < 50) {
+                      pixelCount++;
+                      minX = Math.min(minX, nx);
+                      maxX = Math.max(maxX, nx);
+                      minY = Math.min(minY, ny);
+                      maxY = Math.max(maxY, ny);
+                    }
+                  }
+                }
+              }
+              
+              // Check if cluster is roughly circular (width ≈ height, reasonable size)
+              const width = maxX - minX;
+              const height = maxY - minY;
+              if (pixelCount > 15 && width > 10 && width < 80 && height > 10 && height < 80) {
+                const aspectRatio = Math.min(width, height) / Math.max(width, height);
+                if (aspectRatio > 0.6) {
+                  return true;
+                }
+              }
+            }
+            
+            // Detect colored ball (orange/red - basketball or colored football)
+            if (r > 150 && g < 120 && b < 100 && brightness > 100) {
+              let pixelCount = 0;
+              let minX = x, maxX = x, minY = y, maxY = y;
+              
+              for (let dy = -20; dy <= 20; dy += 4) {
+                for (let dx = -20; dx <= 20; dx += 4) {
+                  const ny = y + dy;
+                  const nx = x + dx;
+                  if (ny >= 0 && ny < h && nx >= 0 && nx < w) {
+                    const nIdx = (ny * w + nx) * 4;
+                    if (data[nIdx] > 150 && data[nIdx + 1] < 120 && data[nIdx + 2] < 100) {
+                      pixelCount++;
+                      minX = Math.min(minX, nx);
+                      maxX = Math.max(maxX, nx);
+                      minY = Math.min(minY, ny);
+                      maxY = Math.max(maxY, ny);
+                    }
+                  }
+                }
+              }
+              
+              const width = maxX - minX;
+              const height = maxY - minY;
+              if (pixelCount > 10 && width > 10 && width < 80 && height > 10 && height < 80) {
+                const aspectRatio = Math.min(width, height) / Math.max(width, height);
+                if (aspectRatio > 0.5) {
+                  return true;
+                }
+              }
+            }
+          }
+        }
+        
+        return false;
+      } catch (e) {
+        console.error('Ball detection error:', e);
+        return false;
+      }
+    }
+
     async function startAnalysis() {
       if (!selectedFile) {
         alert('请先选择视频');
@@ -1010,6 +1128,9 @@
         console.log(`\n=== Starting Analysis ===`);
         console.log(`Video: ${duration.toFixed(2)}s, ${frames} frames, step: ${timeStep.toFixed(2)}s`);
 
+        // Ball detection results across frames
+        let ballDetectedCount = 0;
+
         for (let i = 0; i < frames && isAnalyzing; i++) {
           const seekTime = Math.min(i * timeStep, duration - 0.1);
           
@@ -1033,6 +1154,12 @@
           
           console.log(`Frame ${i+1}/${frames} @ ${seekTime.toFixed(2)}s | readyState: ${video.readyState}`);
           
+          // Detect ball in this frame
+          if (detectBallInFrame(video, canvas)) {
+            ballDetectedCount++;
+            console.log(`  ⚽ Ball detected in frame ${i+1}`);
+          }
+          
           // Try to detect pose
           try {
             // Method 1: Send video element
@@ -1055,6 +1182,15 @@
           document.getElementById('progressFill').style.width = `${progress}%`;
           document.getElementById('progressValue').textContent = `${Math.round(progress)}%`;
         }
+        
+        // Store ball detection result
+        ballDetectionResult = {
+          detected: ballDetectedCount > 0,
+          count: ballDetectedCount,
+          ratio: ballDetectedCount / frames
+        };
+        console.log(`\n=== Ball Detection ===`);
+        console.log(`Frames with ball: ${ballDetectedCount}/${frames} (${(ballDetectionResult.ratio * 100).toFixed(0)}%)`);
 
         isAnalyzing = false;
         hideStatus();
@@ -1589,10 +1725,21 @@
         };
       }
 
+      // Check ball detection result
+      const hasBall = ballDetectionResult && ballDetectionResult.detected;
+      const ballRatio = ballDetectionResult ? ballDetectionResult.ratio : 0;
+
+      // For football actions, ball presence is a strong indicator
+      // If no ball detected, significantly reduce confidence
+      const ballPenalty = hasBall ? 0 : 0.25; // 25% penalty if no ball seen
+
       // First, detect if the video actually contains the expected action
       const detection = detectActionType(poses, actionType);
 
-      if (!detection.detected) {
+      // Apply ball penalty to confidence
+      const adjustedConfidence = detection.confidence - ballPenalty;
+
+      if (adjustedConfidence < 0.3 || !detection.detected) {
         // Return early with helpful message instead of fake scores
         const actionNames = {
           'shooting': '射门',
@@ -1600,15 +1747,20 @@
           'dribbling': '带球'
         };
 
+        let reason = detection.reason;
+        if (!hasBall && ballRatio < 0.1) {
+          reason = '未检测到足球。视频中没有发现足球，可能不是足球动作（如篮球投篮、攀爬等）。请确保视频中包含足球。';
+        }
+
         return {
           overallScore: null,
           phaseScores: {},
           issues: [],
           suggestions: [],
           actionDetected: false,
-          detectionReason: detection.reason,
+          detectionReason: reason,
           expectedAction: actionNames[actionType] || actionType,
-          confidence: detection.confidence
+          confidence: adjustedConfidence
         };
       }
 
